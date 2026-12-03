@@ -151,6 +151,29 @@ After the reboot:
 - **Check:** run `./ipu6-camera-check`. Everything should be ✓, and the LED quirks should read `0x3a` (stock is `0x7a`).
 - **Try it:** open "Intel MIPI Camera" in a browser or Kamoso. The first frame takes 2–3 seconds while the HAL starts, and the LED comes on.
 
+## 8. Firefox and other PipeWire apps (optional)
+
+Chrome opens the camera directly and works as is. Firefox, and apps that go through the camera portal, use PipeWire instead, and hit two problems:
+
+- **48 extra cameras.** PipeWire lists every raw IPU6 capture node (`ipu6 (V4L2)`) next to "Intel MIPI Camera". None of them give a picture on their own. Hide them with a WirePlumber rule:
+
+  ```bash
+  mkdir -p ~/.config/wireplumber/wireplumber.conf.d
+  cp 50-hide-ipu6-isys.conf ~/.config/wireplumber/wireplumber.conf.d/
+  systemctl --user restart wireplumber
+  ```
+
+  The rule matches the IPU6 PCI address `0000:00:05.0`; check yours with `wpctl status` / `pw-dump` if the nodes don't disappear. Matching on `api.v4l2.cap.driver = "isys"` doesn't work (WirePlumber 0.5.19). Afterwards only "Intel MIPI Camera" is listed under Video sources.
+- **Firefox hangs on "starting your camera".** The loopback offers NV12 2560×1440 with a mandatory DMA-BUF `modifier`; Firefox (161) asks for the same format without one, so PipeWire refuses the link (`negotiating -> error no more input formats` in `journalctl --user -u pipewire`). Make Firefox open the camera directly, like Chrome. Add this to `user.js` in your Firefox profile folder and restart Firefox:
+
+  ```js
+  user_pref("media.webrtc.camera.allow-pipewire", false);
+  ```
+
+  Firefox may then list the raw ISYS nodes again; pick "Intel MIPI Camera" once and it remembers.
+
+`NotReadableError: Starting videoinput failed` in a browser usually means another app still has the camera: Chrome's camera process keeps it open while any tab uses it. Close that tab. To see who has it: `sudo fuser -v /dev/video0`.
+
 ## What can break it later
 
 - **Another repo replacing the camera packages.** One repo, Terra, shipped its own builds of these packages with a higher version number. A routine `dnf upgrade` swapped them in, and the camera broke. Limit any third-party repo to the packages you want from it; see [Espanso on Wayland](../espanso-wayland/) for how. The check script shows which repo each package came from.
@@ -171,6 +194,7 @@ sudo rm -r /etc/camera /etc/v4l2-relayd-icamerasrc.env \
   /etc/udev/rules.d/70-ipu6-psys-systemd.rules \
   /usr/local/sbin/intel-cvs-led-build /etc/kernel/install.d/95-intel-cvs-led.install \
   /lib/modules/*/updates/intel_cvs.ko /usr/local/src/intel-cvs-led
+rm ~/.config/wireplumber/wireplumber.conf.d/50-hide-ipu6-isys.conf   # and the Firefox user.js line
 sudo depmod -a
 sudo dnf remove ipu6-camera-bins ipu6-camera-hal gstreamer1-plugins-icamerasrc v4l2-relayd v4l2loopback akmod-intel-ipu6
 ```
