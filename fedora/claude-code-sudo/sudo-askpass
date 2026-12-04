@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Password dialog for `sudo -A`, so Claude Code (which has no terminal) can run sudo.
+# sudo passes its prompt as $1 and reads the password from stdout.
+# Cancelling prints nothing and exits non-zero, so sudo fails instead of running.
+set -euo pipefail
+
+prompt="Claude Code wants to run a command as root.
+
+${1:-[sudo] password:}"
+
+use_kde() { command -v ksshaskpass >/dev/null; }
+use_gnome() { command -v zenity >/dev/null; }
+
+# Prefer the dialog that matches the running desktop; fall back to whichever is installed.
+case ${XDG_CURRENT_DESKTOP:-} in
+    *KDE*) use_kde && exec ksshaskpass "$prompt" ;;
+    *GNOME*) use_gnome && exec zenity --password --title="sudo (Claude Code)" ;;
+esac
+use_kde && exec ksshaskpass "$prompt"
+use_gnome && exec zenity --password --title="sudo (Claude Code)"
+
+echo "sudo-askpass: install zenity (GNOME) or ksshaskpass (KDE)" >&2
+exit 1
