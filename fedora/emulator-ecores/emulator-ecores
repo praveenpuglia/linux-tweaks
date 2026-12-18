@@ -1,0 +1,33 @@
+#!/bin/sh
+# Keep every running Android emulator (qemu-system-*) on the E-cores of an Intel hybrid CPU.
+# Polls every few seconds, so it catches emulators started from anywhere
+# (Android Studio, React Native / Expo CLI, nohup, the full SDK path).
+#
+# Usage: emulator-ecores          watch forever (what the systemd service runs)
+#        emulator-ecores --once   pin what's running now and exit
+# Env:   EMULATOR_CPUS=6-13       override the CPU list (default: the kernel's E-core list)
+#        EMULATOR_ECORES_INTERVAL=3   seconds between checks
+
+CPUS=${EMULATOR_CPUS:-$(cat /sys/devices/cpu_atom/cpus 2>/dev/null)}
+[ -n "$CPUS" ] || { echo "emulator-ecores: no E-cores found in /sys/devices/cpu_atom/cpus; set EMULATOR_CPUS" >&2; exit 1; }
+
+# The kernel's spelling of the list (e.g. "6,7,8" -> "6-8"); also rejects an invalid list.
+WANT=$(taskset -c "$CPUS" sh -c 'sed -n "s/^Cpus_allowed_list:[[:space:]]*//p" /proc/self/status') ||
+    { echo "emulator-ecores: invalid CPU list '$CPUS'" >&2; exit 1; }
+
+pin_all() {
+    for pid in $(pgrep '^qemu-system-'); do
+        # Re-pin if any thread is elsewhere (threads started later inherit the pinning).
+        if sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/"$pid"/task/*/status 2>/dev/null | grep -qvx "$WANT"; then
+            taskset -acp "$WANT" "$pid" >/dev/null 2>&1 &&
+                echo "pinned $(ps -o args= -p "$pid" | cut -c1-80) (pid $pid) to CPUs $WANT"
+        fi
+    done
+}
+
+[ "${1:-}" = "--once" ] && { pin_all; exit 0; }
+echo "watching for emulators; E-cores: $WANT"
+while :; do
+    pin_all
+    sleep "${EMULATOR_ECORES_INTERVAL:-3}"
+done

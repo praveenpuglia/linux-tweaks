@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the Android emulator on the E-cores
+
+[Service]
+ExecStart=%h/.local/bin/emulator-ecores
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
