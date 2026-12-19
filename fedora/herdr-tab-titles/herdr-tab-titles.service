@@ -1,0 +1,10 @@
+[Unit]
+Description=Name herdr tabs after what's running in them
+
+[Service]
+ExecStart=%h/.local/bin/herdr-tab-titles
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

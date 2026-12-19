@@ -19,3 +19,4 @@ Fixes, workarounds and small tools from setting up Linux desktops, each written 
 | [Same panel on every screen](fedora/panel-sync/) | Plasma gives each screen its own panel and never syncs them, so widgets and pinned apps differ per screen |
 | [Claude Code sudo](fedora/claude-code-sudo/) | Claude Code can't run `sudo` without a terminal; this approves each command and asks for the password in a GNOME or KDE dialog, with nothing cached |
 | [Android emulator on the E-cores](fedora/emulator-ecores/) | The emulator spreads over the P-cores too; a small watcher pins it to the E-cores however it was started (Android Studio, React Native, scripts) |
+| [herdr tab names](fedora/herdr-tab-titles/) | herdr names a tab once and never updates it; a small watcher names each tab after its Claude session, the running program or the folder |

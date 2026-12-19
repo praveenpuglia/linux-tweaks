@@ -1,0 +1,90 @@
+#!/usr/bin/python3 -I
+"""Keep herdr tab names in sync with what's running in them.
+
+- A tab running an agent (Claude Code etc.) takes the agent's terminal title,
+  i.e. the Claude session name ("Fix login redirect").
+- Otherwise it takes the foreground program ("npm", "nvim"), or the folder
+  name when the shell is idle.
+- A tab you rename yourself (prefix+shift+t) is left alone from then on.
+
+Usage: herdr-tab-titles          watch forever (systemd user service)
+       herdr-tab-titles --once   rename once and exit
+       herdr-tab-titles --test   run the self-check
+"""
+import json, os, shutil, subprocess, sys, time
+
+HERDR = shutil.which("herdr") or os.path.expanduser("~/.local/bin/herdr")
+SHELLS = {"zsh", "bash", "fish", "sh", "dash", "nu", "login"}
+MAX = 32
+INTERVAL = 2
+
+
+def herdr(*args):
+    out = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=10).stdout
+    return json.loads(out).get("result", {}) if out.strip() else {}
+
+
+def short(s):
+    s = " ".join(s.split())
+    return s if len(s) <= MAX else s[: MAX - 1] + "…"
+
+
+def name_for(pane, procs):
+    """Tab name for a pane; procs = foreground processes from process-info."""
+    title = pane.get("terminal_title_stripped", "").strip()
+    if pane.get("agent") and title:
+        return short(title)
+    fg = procs[-1]["name"] if procs else ""
+    if fg and fg not in SHELLS:
+        return short(fg)
+    cwd = pane.get("foreground_cwd") or pane.get("cwd") or ""
+    return "~" if cwd.rstrip("/") == os.path.expanduser("~") else short(os.path.basename(cwd.rstrip("/")) or "/")
+
+
+def sync(auto):
+    """auto: tab_id -> label we last set; None marks a tab the user renamed."""
+    tabs = herdr("tab", "list").get("tabs", [])
+    panes = herdr("pane", "list").get("panes", [])
+    for tab in tabs:
+        tid, label = tab["tab_id"], tab["label"]
+        if tid in auto and (auto[tid] is None or auto[tid] != label):
+            auto[tid] = None  # renamed by hand: leave it alone
+            continue
+        mine = [p for p in panes if p["tab_id"] == tid]
+        if not mine:
+            continue
+        pane = next((p for p in mine if p.get("focused")), mine[0])
+        procs = [] if pane.get("agent") else herdr("pane", "process-info", "--pane", pane["pane_id"]).get(
+            "process_info", {}).get("foreground_processes", [])
+        want = name_for(pane, procs)
+        if want and want != label:
+            herdr("tab", "rename", tid, want)
+        auto[tid] = want or label
+    for tid in set(auto) - {t["tab_id"] for t in tabs}:
+        del auto[tid]  # tab closed
+
+
+def test():
+    home = os.path.expanduser("~")
+    assert name_for({"agent": "claude", "terminal_title_stripped": "Fix login redirect"}, []) == "Fix login redirect"
+    assert name_for({"terminal_title_stripped": "stale claude title", "cwd": "/x/repo"}, [{"name": "zsh"}]) == "repo"
+    assert name_for({"cwd": "/x/repo"}, [{"name": "zsh"}, {"name": "npm"}]) == "npm"
+    assert name_for({"cwd": home}, [{"name": "zsh"}]) == "~"
+    assert len(name_for({"agent": "claude", "terminal_title_stripped": "x" * 80}, [])) == MAX
+    print("ok")
+
+
+if __name__ == "__main__":
+    if "--test" in sys.argv:
+        test()
+        sys.exit()
+    auto = {}
+    while True:
+        try:
+            sync(auto)
+        except Exception as e:  # server not running yet, restarting, etc.
+            auto.clear()
+            print(f"herdr-tab-titles: {e}", file=sys.stderr) if "--once" in sys.argv else None
+        if "--once" in sys.argv:
+            break
+        time.sleep(INTERVAL)
